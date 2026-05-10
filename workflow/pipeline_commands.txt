@@ -1,0 +1,37 @@
+# FastQC
+fastqc data/raw/S1_R1.fastq.gz data/raw/S1_R2.fastq.gz
+fastqc data/raw/S2_R1.fastq.gz data/raw/S2_R2.fastq.gz
+
+# fastp trimming
+fastp -i data/raw/S1_R1.fastq.gz -I data/raw/S1_R2.fastq.gz -o data/trimmed/S1_trimmed_R1.fastq.gz -O data/trimmed/S1_trimmed_R2.fastq.gz -h results/S1_fastp.html -j results/S1_fastp.json
+
+fastp -i data/raw/S2_R1.fastq.gz -I data/raw/S2_R2.fastq.gz -o data/trimmed/S2_trimmed_R1.fastq.gz -O data/trimmed/S2_trimmed_R2.fastq.gz -h results/S2_fastp.html -j results/S2_fastp.json
+
+# Header fixing
+zcat data/trimmed/S1_trimmed_R1.fastq.gz | awk 'NR%4==1{split($1,a," "); print a[1]"/1"; next} {print}' | gzip > data/trimmed/S1_fixed_R1.fastq.gz
+
+zcat data/trimmed/S1_trimmed_R2.fastq.gz | awk 'NR%4==1{split($1,a," "); print a[1]"/2"; next} {print}' | gzip > data/trimmed/S1_fixed_R2.fastq.gz
+
+zcat data/trimmed/S2_trimmed_R1.fastq.gz | awk 'NR%4==1{split($1,a," "); print a[1]"/1"; next} {print}' | gzip > data/trimmed/S2_fixed_R1.fastq.gz
+
+zcat data/trimmed/S2_trimmed_R2.fastq.gz | awk 'NR%4==1{split($1,a," "); print a[1]"/2"; next} {print}' | gzip > data/trimmed/S2_fixed_R2.fastq.gz
+
+# Trinity assembly
+Trinity --seqType fq --left data/trimmed/S1_fixed_R1.fastq.gz --right data/trimmed/S1_fixed_R2.fastq.gz --CPU 2 --max_memory 2G --output results/trinity_out
+
+# Trinity statistics
+/usr/lib/trinityrnaseq/util/TrinityStats.pl results/trinity_out/Trinity.fasta
+
+# Salmon indexing
+salmon index -t results/trinity_out/Trinity.fasta -i results/salmon_index
+
+# Salmon quantification
+salmon quant -i results/salmon_index -l A -1 data/trimmed/S1_fixed_R1.fastq.gz -2 data/trimmed/S1_fixed_R2.fastq.gz -p 2 --validateMappings -o results/salmon_quant
+
+salmon quant -i results/salmon_index -l A -1 data/trimmed/S2_fixed_R1.fastq.gz -2 data/trimmed/S2_fixed_R2.fastq.gz -p 2 --validateMappings -o results/salmon_quant_S2
+
+# Exploratory DEG
+Rscript scripts/exploratory_deg.R
+
+# BLAST annotation
+blastx -query results/deg/top50_up_transcripts_clean.fasta -db results/annotation/swissprot -out results/annotation/top50_up_blastx_swissprot.tsv -evalue 1e-5 -outfmt "6 qseqid sseqid pident length evalue bitscore stitle" -num_threads 2 -max_target_seqs 1
